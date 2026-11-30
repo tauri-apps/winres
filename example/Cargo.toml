@@ -16,7 +16,7 @@ LegalCopyright = "Copyright © 2016-2017"
 FileDescription = "Example for \"winres\""
 
 [dependencies]
-windows-sys = { version = ">=0.59, <=0.61", features = [
+windows-sys = { version = "<=0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
