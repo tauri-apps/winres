@@ -45,11 +45,10 @@ pub(crate) fn escape_string(string: &str) -> String {
     let mut escaped = String::new();
     for chr in string.chars() {
         // In quoted RC strings, double-quotes are escaped by using two
-        // consecutive double-quotes.  Other characters are escaped in the
-        // usual C way using backslashes.
+        // consecutive double-quotes. Single quotes must not be escaped, as
+        // rc.exe, llvm-rc, and windres treat \' as a literal backslash and quote.
         match chr {
             '"' => escaped.push_str("\"\""),
-            '\'' => escaped.push_str("\\'"),
             '\\' => escaped.push_str("\\\\"),
             '\n' => escaped.push_str("\\n"),
             '\t' => escaped.push_str("\\t"),

@@ -647,15 +647,89 @@ impl WindowsResource {
 #[cfg(test)]
 mod tests {
     use super::helpers::escape_string;
+    use super::WindowsResource;
+    use std::path::{Path, PathBuf};
+
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn string_escaping() {
         assert_eq!(&escape_string(""), "");
         assert_eq!(&escape_string("foo"), "foo");
         assert_eq!(&escape_string(r#""Hello""#), r#"""Hello"""#);
+        assert_eq!(&escape_string("User's App"), "User's App");
+        assert_eq!(
+            &escape_string(r"C:\Users\User's PC\Program Files\Foobar"),
+            r"C:\\Users\\User's PC\\Program Files\\Foobar"
+        );
         assert_eq!(
             &escape_string(r"C:\Program Files\Foobar"),
             r"C:\\Program Files\\Foobar"
         );
+    }
+
+    #[test]
+    fn resource_file_preserves_single_quotes() {
+        let temp = TempDir(
+            std::env::temp_dir().join(format!("tauri_winres_quote'test_{}", std::process::id())),
+        );
+        std::fs::create_dir_all(&temp.0).unwrap();
+
+        let src_icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("test.ico");
+        let icon_path = temp.0.join("app's icon.ico");
+        std::fs::copy(&src_icon, &icon_path).unwrap();
+
+        let rc_path = temp.0.join("resource.rc");
+        let manifest_xml =
+            "<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'></assembly>";
+
+        let mut res = WindowsResource::new();
+        res.set("ProductName", "User's App")
+            .set("FileDescription", "Don't escape 'quotes' in \"RC\" strings")
+            .set_icon(icon_path.to_str().unwrap())
+            .set_manifest(manifest_xml);
+        res.write_resource_file(&rc_path).unwrap();
+
+        let rc_content = std::fs::read_to_string(&rc_path).unwrap();
+        assert!(!rc_content.contains(r"\'"));
+        assert!(rc_content.contains(r#"VALUE "ProductName", "User's App""#));
+        assert!(rc_content
+            .contains(r#"VALUE "FileDescription", "Don't escape 'quotes' in ""RC"" strings""#));
+        assert!(rc_content.contains("app's icon.ico"));
+        assert!(rc_content.contains(manifest_xml));
+
+        if let Some(rc_exe) = embed_resource::find_windows_sdk_tool("rc.exe") {
+            let res_path = temp.0.join("resource.res");
+            let output = std::process::Command::new(rc_exe)
+                .arg("/fo")
+                .arg(&res_path)
+                .arg(&rc_path)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "rc.exe failed: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+
+            let res_bytes = std::fs::read(&res_path).unwrap();
+            let utf16_name: Vec<u8> = "User's App"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            assert!(res_bytes
+                .windows(utf16_name.len())
+                .any(|w| w == utf16_name.as_slice()));
+            assert!(res_bytes
+                .windows(manifest_xml.len())
+                .any(|w| w == manifest_xml.as_bytes()));
+        }
     }
 }
